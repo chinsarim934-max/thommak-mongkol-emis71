@@ -14828,31 +14828,62 @@ ${typeof buildMonthlyScoreSummaryHTML === 'function' ? buildMonthlyScoreSummaryH
       );
     }
 
-    window.__pushStateToCloud = function (stateObj, immediate = false) {
+  window.__pushStateToCloud = function (stateObj, immediate = false) {
       if (!db || !currentUser || !stateObj) return;
       const runPush = async () => {
         try {
-          const roomId = sanitizeSchoolRoomId(stateObj.cloud?.schoolCode || '03130406021');
-          const schoolDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'school_emis_rooms', roomId);
-          const serialized = JSON.stringify(stateObj);
-          if (serialized === lastPushedHash && !immediate) return;
-          lastPushedHash = serialized;
-          await setDoc(schoolDocRef, {
-            schoolCode: stateObj.cloud?.schoolCode || '03130406021',
+          const schoolCode = stateObj.cloud?.schoolCode || '03130406021';
+          const baseRoomId = sanitizeSchoolRoomId(schoolCode);
+          const activeCid = stateObj.activeClassId || 'g6';
+          const activeClassObj = stateObj.classes?.[activeCid] || null;
+
+          // 1) រក្សាទុកព័ត៌មានសាលា + វត្តមានគ្រូ (តូច មិនលើស 1MB)
+          const metaPayload = {
+            currentScreen: stateObj.currentScreen,
+            activeClassId: activeCid,
+            activeDateISO: stateObj.activeDateISO,
+            activeMonth: stateObj.activeMonth,
+            academicYearStart: stateObj.academicYearStart,
+            cloud: stateObj.cloud,
+            principal: stateObj.principal,
+            infrastructure: stateObj.infrastructure,
+            datesConfig: stateObj.datesConfig,
+            staffAttendance: stateObj.staffAttendance,
+            lastSavedAt: stateObj.lastSavedAt
+          };
+          const metaJson = JSON.stringify(metaPayload);
+          const metaRef = doc(db, 'artifacts', appId, 'public', 'data', 'school_emis_rooms', `${baseRoomId}_meta`);
+          await setDoc(metaRef, {
+            schoolCode,
             updatedAt: new Date().toISOString(),
             updatedByDevice: clientDeviceId,
-            stateJson: serialized
+            stateJson: metaJson
           });
+
+          // 2) រក្សាទុកតែថ្នាក់ដែលកំពុងកែ (១ ថ្នាក់ = ១ Document)
+          if (activeClassObj) {
+            const classJson = JSON.stringify(activeClassObj);
+            if (classJson.length <= 1000000) {
+              const classRef = doc(db, 'artifacts', appId, 'public', 'data', 'school_emis_rooms', `${baseRoomId}_${activeCid}`);
+              await setDoc(classRef, {
+                schoolCode,
+                classId: activeCid,
+                updatedAt: new Date().toISOString(),
+                updatedByDevice: clientDeviceId,
+                stateJson: classJson
+              });
+            }
+          }
         } catch (err) {
+          lastPushedHash = '';
           console.error('Cloud push error:', err);
         }
       };
 
+      clearTimeout(pushDebounceTimer);
       if (immediate) {
-        clearTimeout(pushDebounceTimer);
         runPush();
       } else {
-        clearTimeout(pushDebounceTimer);
         pushDebounceTimer = setTimeout(runPush, 120);
       }
     };
