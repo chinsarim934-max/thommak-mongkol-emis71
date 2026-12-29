@@ -14853,7 +14853,7 @@ ${typeof buildMonthlyScoreSummaryHTML === 'function' ? buildMonthlyScoreSummaryH
         runPush();
       } else {
         clearTimeout(pushDebounceTimer);
-        pushDebounceTimer = setTimeout(runPush, 450);
+        pushDebounceTimer = setTimeout(runPush, 120);
       }
     };
 
